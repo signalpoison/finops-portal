@@ -1,0 +1,1715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudFinOps — Multicloud Cost Management</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --surface2:  #21262d;
+      --border:    #30363d;
+      --accent:    #58a6ff;
+      --accent2:   #3fb950;
+      --warn:      #f0883e;
+      --danger:    #f85149;
+      --text:      #e6edf3;
+      --muted:     #8b949e;
+      --aws:       #ff9900;
+      --azure:     #0078d4;
+      --gcp:       #4285f4;
+      --sidebar-w: 240px;
+      --chat-w:    380px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg); color: var(--text);
+      display: flex; height: 100vh; overflow: hidden;
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: var(--sidebar-w); background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; flex-shrink: 0;
+    }
+    .logo { padding: 20px 20px 16px; border-bottom: 1px solid var(--border); }
+    .logo h1 { font-size: 1rem; font-weight: 700; color: var(--accent); letter-spacing: -.3px; }
+    .logo p  { font-size: .7rem; color: var(--muted); margin-top: 2px; }
+    .nav { padding: 12px 8px; flex: 1; }
+    .nav-section { font-size: .65rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 8px 12px 4px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 12px; border-radius: 6px; cursor: pointer;
+      font-size: .82rem; color: var(--muted);
+      transition: background .15s, color .15s; margin-bottom: 2px;
+    }
+    .nav-item:hover { background: var(--surface2); color: var(--text); }
+    .nav-item.active { background: var(--surface2); color: var(--accent); }
+    .nav-item .icon { font-size: 1rem; width: 18px; text-align: center; }
+    .nav-item .badge {
+      margin-left: auto; background: var(--danger);
+      color: #fff; font-size: .6rem; border-radius: 10px; padding: 1px 6px;
+    }
+    .sidebar-footer {
+      padding: 12px 16px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .avatar {
+      width: 30px; height: 30px; border-radius: 50%; background: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      font-size: .75rem; font-weight: 700; color: #fff; flex-shrink: 0;
+    }
+    .sidebar-footer .name { font-size: .8rem; }
+    .sidebar-footer .role { font-size: .68rem; color: var(--muted); }
+
+    /* ── Main ── */
+    .main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+    .topbar {
+      position: sticky; top: 0; z-index: 10;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 12px 24px; display: flex; align-items: center; gap: 12px;
+    }
+    .topbar h2 { font-size: 1rem; font-weight: 600; flex: 1; }
+    .period-select {
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 6px; padding: 6px 10px;
+      font-size: .8rem; cursor: pointer; outline: none;
+    }
+    .btn {
+      padding: 7px 14px; border-radius: 6px; border: none;
+      font-size: .8rem; cursor: pointer; font-weight: 500;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .btn-primary { background: var(--accent); color: #0d1117; }
+    .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .content { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; }
+
+    /* ── KPI cards ── */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+    .kpi-label { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+    .kpi-value { font-size: 1.65rem; font-weight: 700; margin: 6px 0 4px; }
+    .kpi-delta { font-size: .75rem; }
+    .up   { color: var(--danger); }
+    .down { color: var(--accent2); }
+    .kpi-sub { font-size: .7rem; color: var(--muted); margin-top: 2px; }
+
+    /* ── Cloud strips ── */
+    .cloud-strips { display: flex; gap: 10px; }
+    .cloud-strip {
+      flex: 1; border-radius: 8px; padding: 12px 14px;
+      border: 1px solid var(--border); display: flex; align-items: center; gap: 12px;
+    }
+    .cloud-icon { font-size: 1.4rem; }
+    .cloud-name { font-size: .72rem; color: var(--muted); }
+    .cloud-cost { font-size: 1.1rem; font-weight: 700; }
+    .cloud-bar-wrap { flex: 1; }
+    .cloud-bar-bg { background: var(--surface2); border-radius: 4px; height: 6px; overflow: hidden; margin-top: 6px; }
+    .cloud-bar-fill { height: 100%; border-radius: 4px; }
+    .aws-strip   { border-color: rgba(255,153,0,.3); }
+    .azure-strip { border-color: rgba(0,120,212,.3); }
+    .gcp-strip   { border-color: rgba(66,133,244,.3); }
+
+    /* ── Row layout ── */
+    .row { display: grid; gap: 14px; }
+    .row-2 { grid-template-columns: 2fr 1fr; }
+    .row-3 { grid-template-columns: 1fr 1fr 1fr; }
+
+    /* ── Card ── */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .card-title  { font-size: .88rem; font-weight: 600; }
+    .card-action { font-size: .72rem; color: var(--accent); cursor: pointer; }
+    .chart-wrap  { position: relative; }
+
+    /* ── Budget table ── */
+    .budget-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+    .budget-table th {
+      text-align: left; padding: 6px 10px; color: var(--muted); font-weight: 500;
+      font-size: .7rem; text-transform: uppercase; letter-spacing: .06em;
+      border-bottom: 1px solid var(--border);
+    }
+    .budget-table td { padding: 10px 10px; border-bottom: 1px solid var(--border); }
+    .budget-table tr:last-child td { border-bottom: none; }
+    .progress-bar { background: var(--surface2); border-radius: 4px; height: 6px; overflow: hidden; }
+    .progress-fill { height: 100%; border-radius: 4px; transition: width .3s; }
+    .status-badge { font-size: .65rem; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+    .badge-ok   { background: rgba(63,185,80,.15);  color: var(--accent2); }
+    .badge-warn { background: rgba(240,136,62,.15); color: var(--warn); }
+    .badge-over { background: rgba(248,81,73,.15);  color: var(--danger); }
+
+    /* ── Recommendations ── */
+    .reco-list { display: flex; flex-direction: column; gap: 10px; }
+    .reco-item {
+      background: var(--surface2); border-radius: 8px; padding: 12px 14px;
+      border-left: 3px solid transparent; display: flex; align-items: flex-start; gap: 12px;
+    }
+    .reco-item.high   { border-color: var(--danger); }
+    .reco-item.medium { border-color: var(--warn); }
+    .reco-item.low    { border-color: var(--accent); }
+    .reco-icon  { font-size: 1.2rem; margin-top: 1px; }
+    .reco-title { font-size: .82rem; font-weight: 600; }
+    .reco-desc  { font-size: .73rem; color: var(--muted); margin-top: 2px; }
+    .reco-saving { font-size: .72rem; color: var(--accent2); font-weight: 600; margin-top: 4px; }
+    .reco-cloud  { font-size: .65rem; color: var(--muted); margin-top: 2px; }
+
+    /* ── Anomalies ── */
+    .anomaly-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .8rem;
+    }
+    .anomaly-item:last-child { border-bottom: none; }
+    .anomaly-dot    { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .anomaly-info   { flex: 1; }
+    .anomaly-service { font-weight: 500; }
+    .anomaly-detail  { font-size: .7rem; color: var(--muted); }
+    .anomaly-spike   { color: var(--danger); font-weight: 700; font-size: .82rem; margin-left: auto; }
+
+    /* ── Top services ── */
+    .services-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+    .services-table td { padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    .services-table tr:last-child td { border-bottom: none; }
+    .svc-rank { color: var(--muted); width: 20px; }
+    .svc-cloud-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .svc-cost { text-align: right; font-weight: 600; }
+    .svc-pct  { text-align: right; color: var(--muted); font-size: .7rem; }
+
+    /* ── Tabs ── */
+    .tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+    .tab {
+      padding: 5px 12px; border-radius: 6px; font-size: .78rem; cursor: pointer;
+      border: 1px solid transparent; color: var(--muted);
+    }
+    .tab.active { background: var(--surface2); color: var(--text); border-color: var(--border); }
+
+    /* ── Pages ── */
+    .page { display: none; }
+    .page.active { display: flex; flex-direction: column; gap: 20px; }
+
+    /* ── Alert banner ── */
+    .alert-banner {
+      background: rgba(248,81,73,.1); border: 1px solid rgba(248,81,73,.3);
+      border-radius: 8px; padding: 10px 14px;
+      display: flex; align-items: center; gap: 10px; font-size: .8rem;
+    }
+    .alert-banner .close { margin-left: auto; cursor: pointer; color: var(--muted); }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ════════════════════════════════════════
+       CHATBOT
+    ════════════════════════════════════════ */
+    .chat-fab {
+      position: fixed; bottom: 24px; right: 24px; z-index: 1000;
+      width: 52px; height: 52px; border-radius: 50%;
+      background: linear-gradient(135deg, #58a6ff, #3b82f6);
+      border: none; cursor: pointer; box-shadow: 0 4px 20px rgba(88,166,255,.4);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem; transition: transform .2s, box-shadow .2s;
+    }
+    .chat-fab:hover { transform: scale(1.08); box-shadow: 0 6px 28px rgba(88,166,255,.55); }
+    .chat-fab .fab-badge {
+      position: absolute; top: -2px; right: -2px;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: var(--danger); font-size: .55rem; color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      border: 2px solid var(--bg);
+    }
+
+    .chat-panel {
+      position: fixed; bottom: 88px; right: 24px; z-index: 999;
+      width: var(--chat-w); height: 560px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; display: flex; flex-direction: column;
+      box-shadow: 0 16px 48px rgba(0,0,0,.6);
+      transform: translateY(20px) scale(.97); opacity: 0;
+      pointer-events: none;
+      transition: transform .25s cubic-bezier(.34,1.56,.64,1), opacity .2s;
+    }
+    .chat-panel.open {
+      transform: translateY(0) scale(1); opacity: 1; pointer-events: all;
+    }
+
+    .chat-header {
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+      border-radius: 14px 14px 0 0;
+      background: linear-gradient(135deg, rgba(88,166,255,.1), rgba(59,130,246,.05));
+    }
+    .bot-avatar {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: linear-gradient(135deg, #58a6ff, #3b82f6);
+      display: flex; align-items: center; justify-content: center; font-size: 1rem;
+      flex-shrink: 0; position: relative;
+    }
+    .bot-online {
+      position: absolute; bottom: 0; right: 0;
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--accent2); border: 2px solid var(--surface);
+    }
+    .bot-name  { font-size: .88rem; font-weight: 600; }
+    .bot-desc  { font-size: .68rem; color: var(--muted); }
+    .chat-header-actions { margin-left: auto; display: flex; gap: 6px; }
+    .chat-icon-btn {
+      width: 28px; height: 28px; border-radius: 6px; border: none;
+      background: transparent; color: var(--muted); cursor: pointer;
+      display: flex; align-items: center; justify-content: center; font-size: .9rem;
+      transition: background .15s, color .15s;
+    }
+    .chat-icon-btn:hover { background: var(--surface2); color: var(--text); }
+
+    .chat-messages {
+      flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px;
+    }
+
+    .msg { display: flex; gap: 8px; align-items: flex-end; }
+    .msg.user { flex-direction: row-reverse; }
+
+    .msg-bubble {
+      max-width: 82%; padding: 10px 13px; border-radius: 14px;
+      font-size: .8rem; line-height: 1.55;
+    }
+    .msg.bot .msg-bubble {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-bottom-left-radius: 4px; color: var(--text);
+    }
+    .msg.user .msg-bubble {
+      background: linear-gradient(135deg, #1c4e8a, #1a6fba);
+      border: 1px solid rgba(88,166,255,.3); color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg-avatar {
+      width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; font-size: .7rem;
+    }
+    .msg.bot .msg-avatar {
+      background: linear-gradient(135deg,#58a6ff,#3b82f6); color:#fff; font-weight:700;
+    }
+    .msg.user .msg-avatar { background: var(--surface2); border:1px solid var(--border); }
+    .msg-time { font-size: .6rem; color: var(--muted); padding: 0 4px 2px; }
+
+    /* Rich message content */
+    .msg-bubble b   { color: var(--accent); font-weight: 700; }
+    .msg-bubble .g  { color: var(--accent2); font-weight: 600; }
+    .msg-bubble .r  { color: var(--danger); font-weight: 600; }
+    .msg-bubble .w  { color: var(--warn); font-weight: 600; }
+    .msg-bubble .aw { color: var(--aws); font-weight: 600; }
+    .msg-bubble .az { color: var(--azure); font-weight: 600; }
+    .msg-bubble .gc { color: var(--gcp); font-weight: 600; }
+    .msg-bubble ul  { padding-left: 14px; margin: 6px 0; display: flex; flex-direction:column; gap: 3px; }
+    .msg-bubble li  { font-size:.78rem; }
+    .msg-bubble .section { margin-top:8px; margin-bottom:2px; font-size:.7rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+    .msg-bubble .nav-link {
+      display: inline-flex; align-items: center; gap: 4px;
+      margin-top: 8px; font-size: .75rem; color: var(--accent);
+      cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+    }
+    .msg-bubble .metric-row {
+      display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap;
+    }
+    .msg-bubble .metric-chip {
+      background: rgba(88,166,255,.08); border: 1px solid rgba(88,166,255,.2);
+      border-radius: 6px; padding: 4px 8px; font-size: .72rem;
+    }
+    .msg-bubble .divider { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+
+    /* Typing indicator */
+    .typing-indicator { display: flex; align-items: center; gap: 4px; padding: 4px 2px; }
+    .typing-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
+      animation: typingBounce 1.2s infinite ease-in-out;
+    }
+    .typing-dot:nth-child(2) { animation-delay: .15s; }
+    .typing-dot:nth-child(3) { animation-delay: .3s; }
+    @keyframes typingBounce {
+      0%,60%,100% { transform: translateY(0); opacity:.4; }
+      30% { transform: translateY(-5px); opacity:1; }
+    }
+
+    /* Suggestions */
+    .chat-suggestions {
+      padding: 6px 14px 4px; display: flex; gap: 6px; flex-wrap: wrap; flex-shrink: 0;
+      border-top: 1px solid var(--border);
+    }
+    .suggestion-chip {
+      padding: 5px 10px; border-radius: 20px; font-size: .72rem; cursor: pointer;
+      border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+      transition: border-color .15s, background .15s; white-space: nowrap;
+    }
+    .suggestion-chip:hover { border-color: var(--accent); background: rgba(88,166,255,.1); }
+
+    /* Input */
+    .chat-input-row {
+      padding: 10px 14px; border-top: 1px solid var(--border);
+      display: flex; gap: 8px; flex-shrink: 0; align-items: flex-end;
+      border-radius: 0 0 14px 14px;
+    }
+    #chatInput {
+      flex: 1; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; color: var(--text);
+      font-size: .82rem; resize: none; outline: none; max-height: 90px;
+      font-family: inherit; line-height: 1.4;
+      transition: border-color .15s;
+    }
+    #chatInput:focus { border-color: var(--accent); }
+    #chatInput::placeholder { color: var(--muted); }
+    .send-btn {
+      width: 34px; height: 34px; border-radius: 8px; border: none;
+      background: var(--accent); color: #0d1117; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: .9rem; flex-shrink: 0; transition: background .15s;
+    }
+    .send-btn:hover { background: #79b8ff; }
+    .send-btn:disabled { background: var(--surface2); color: var(--muted); cursor: default; }
+  </style>
+</head>
+<body>
+
+<!-- ══════════ SIDEBAR ══════════ -->
+<aside class="sidebar">
+  <div class="logo">
+    <h1>☁ CloudFinOps</h1>
+    <p>Multicloud Cost Intelligence</p>
+  </div>
+  <nav class="nav">
+    <div class="nav-section">Overview</div>
+    <div class="nav-item active" onclick="navigate('dashboard', this)">
+      <span class="icon">📊</span> Dashboard
+    </div>
+    <div class="nav-item" onclick="navigate('costs', this)">
+      <span class="icon">💰</span> Cost Explorer
+    </div>
+    <div class="nav-item" onclick="navigate('budgets', this)">
+      <span class="icon">🎯</span> Budgets
+    </div>
+    <div class="nav-section">Optimize</div>
+    <div class="nav-item" onclick="navigate('recommendations', this)">
+      <span class="icon">💡</span> Recommendations
+      <span class="badge">12</span>
+    </div>
+    <div class="nav-item" onclick="navigate('anomalies', this)">
+      <span class="icon">🔔</span> Anomalies
+      <span class="badge">3</span>
+    </div>
+    <div class="nav-item" onclick="navigate('waste', this)">
+      <span class="icon">🗑</span> Waste Finder
+    </div>
+    <div class="nav-section">Govern</div>
+    <div class="nav-item" onclick="navigate('allocation', this)">
+      <span class="icon">🏷</span> Allocation
+    </div>
+    <div class="nav-item" onclick="navigate('reports', this)">
+      <span class="icon">📄</span> Reports
+    </div>
+    <div class="nav-item" onclick="navigate('settings', this)">
+      <span class="icon">⚙</span> Settings
+    </div>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="avatar">KN</div>
+    <div>
+      <div class="name">Kenneth</div>
+      <div class="role">FinOps Lead</div>
+    </div>
+  </div>
+</aside>
+
+<!-- ══════════ MAIN ══════════ -->
+<main class="main">
+  <div class="topbar">
+    <h2 id="page-title">Dashboard</h2>
+    <select class="period-select" onchange="updatePeriod(this.value)">
+      <option value="mtd">Month to Date</option>
+      <option value="last30">Last 30 Days</option>
+      <option value="last90">Last 90 Days</option>
+      <option value="ytd">Year to Date</option>
+    </select>
+    <button class="btn btn-secondary">⬇ Export</button>
+    <button class="btn btn-primary">+ Add Budget</button>
+  </div>
+
+  <div class="content">
+
+    <!-- ══ DASHBOARD PAGE ══ -->
+    <div class="page active" id="page-dashboard">
+      <div class="alert-banner" id="alert-banner">
+        🚨 <strong>GCP BigQuery</strong> spend spiked 340% in the last 24 hrs — $12,400 above forecast. <strong>Data & Analytics</strong> team is the source.
+        <span class="close" onclick="document.getElementById('alert-banner').style.display='none'">✕</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Spend MTD</div>
+          <div class="kpi-value">$284,712</div>
+          <div class="kpi-delta up">▲ 8.3% vs last month</div>
+          <div class="kpi-sub">Forecast: $381,500 / mo</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Potential Savings</div>
+          <div class="kpi-value" style="color:var(--accent2)">$47,230</div>
+          <div class="kpi-delta">12 active recommendations</div>
+          <div class="kpi-sub">≈ 12.4% of total spend</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Budget Utilization</div>
+          <div class="kpi-value" style="color:var(--warn)">74.6%</div>
+          <div class="kpi-delta">$381,500 total budget</div>
+          <div class="kpi-sub">3 accounts over budget</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Cloud Efficiency Score</div>
+          <div class="kpi-value" style="color:var(--accent)">68 / 100</div>
+          <div class="kpi-delta down">▲ 4pt vs last month</div>
+          <div class="kpi-sub">Unit cost: $1.24 / 1k reqs</div>
+        </div>
+      </div>
+
+      <div class="cloud-strips">
+        <div class="cloud-strip aws-strip">
+          <div class="cloud-icon">☁</div>
+          <div class="cloud-bar-wrap">
+            <div style="display:flex;justify-content:space-between">
+              <div><div class="cloud-name">Amazon Web Services</div><div class="cloud-cost" style="color:var(--aws)">$138,450</div></div>
+              <div style="text-align:right"><div class="cloud-name">48.6% of total</div><div style="font-size:.7rem;color:var(--muted)">▲ 6.1% MoM</div></div>
+            </div>
+            <div class="cloud-bar-bg" style="margin-top:8px"><div class="cloud-bar-fill" style="width:48.6%;background:var(--aws)"></div></div>
+          </div>
+        </div>
+        <div class="cloud-strip azure-strip">
+          <div class="cloud-icon">🔷</div>
+          <div class="cloud-bar-wrap">
+            <div style="display:flex;justify-content:space-between">
+              <div><div class="cloud-name">Microsoft Azure</div><div class="cloud-cost" style="color:var(--azure)">$97,380</div></div>
+              <div style="text-align:right"><div class="cloud-name">34.2% of total</div><div style="font-size:.7rem;color:var(--muted)">▲ 3.4% MoM</div></div>
+            </div>
+            <div class="cloud-bar-bg" style="margin-top:8px"><div class="cloud-bar-fill" style="width:34.2%;background:var(--azure)"></div></div>
+          </div>
+        </div>
+        <div class="cloud-strip gcp-strip">
+          <div class="cloud-icon">🌐</div>
+          <div class="cloud-bar-wrap">
+            <div style="display:flex;justify-content:space-between">
+              <div><div class="cloud-name">Google Cloud Platform</div><div class="cloud-cost" style="color:var(--gcp)">$48,882</div></div>
+              <div style="text-align:right"><div class="cloud-name">17.2% of total</div><div style="font-size:.7rem;color:var(--danger)">▲ 21.8% MoM ⚠</div></div>
+            </div>
+            <div class="cloud-bar-bg" style="margin-top:8px"><div class="cloud-bar-fill" style="width:17.2%;background:var(--gcp)"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row row-2">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Daily Spend Trend</div>
+            <div class="card-action" onclick="navigate('costs', document.querySelector('[onclick*=costs]'))">View details →</div>
+          </div>
+          <div class="chart-wrap" style="height:200px"><canvas id="trendChart"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">Spend by Cloud</div></div>
+          <div class="chart-wrap" style="height:200px"><canvas id="donutChart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="row row-2">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Top Services by Cost</div>
+            <div class="card-action">See all 38 services</div>
+          </div>
+          <table class="services-table">
+            <tr><td class="svc-rank">1</td><td><span class="svc-cloud-dot" style="background:var(--aws)"></span>EC2 Instances</td><td class="svc-cost">$62,140</td><td class="svc-pct">21.8%</td><td style="font-size:.68rem;color:var(--danger)">▲8%</td></tr>
+            <tr><td class="svc-rank">2</td><td><span class="svc-cloud-dot" style="background:var(--azure)"></span>Azure VMs</td><td class="svc-cost">$41,220</td><td class="svc-pct">14.5%</td><td style="font-size:.68rem;color:var(--muted)">▲2%</td></tr>
+            <tr><td class="svc-rank">3</td><td><span class="svc-cloud-dot" style="background:var(--aws)"></span>S3 Storage</td><td class="svc-cost">$28,390</td><td class="svc-pct">10.0%</td><td style="font-size:.68rem;color:var(--accent2)">▼1%</td></tr>
+            <tr><td class="svc-rank">4</td><td><span class="svc-cloud-dot" style="background:var(--azure)"></span>Azure SQL DB</td><td class="svc-cost">$19,870</td><td class="svc-pct">7.0%</td><td style="font-size:.68rem;color:var(--muted)">▲1%</td></tr>
+            <tr><td class="svc-rank">5</td><td><span class="svc-cloud-dot" style="background:var(--gcp)"></span>BigQuery</td><td class="svc-cost">$18,340</td><td class="svc-pct">6.4%</td><td style="font-size:.68rem;color:var(--danger)">▲340%</td></tr>
+            <tr><td class="svc-rank">6</td><td><span class="svc-cloud-dot" style="background:var(--aws)"></span>RDS</td><td class="svc-cost">$14,200</td><td class="svc-pct">5.0%</td><td style="font-size:.68rem;color:var(--muted)">—</td></tr>
+            <tr><td class="svc-rank">7</td><td><span class="svc-cloud-dot" style="background:var(--gcp)"></span>GKE Clusters</td><td class="svc-cost">$12,880</td><td class="svc-pct">4.5%</td><td style="font-size:.68rem;color:var(--accent2)">▼3%</td></tr>
+            <tr><td class="svc-rank">8</td><td><span class="svc-cloud-dot" style="background:var(--aws)"></span>CloudFront CDN</td><td class="svc-cost">$9,420</td><td class="svc-pct">3.3%</td><td style="font-size:.68rem;color:var(--muted)">▲4%</td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Cost Anomalies</div>
+            <span class="status-badge badge-over" style="font-size:.65rem">3 Active</span>
+          </div>
+          <div>
+            <div class="anomaly-item">
+              <div class="anomaly-dot" style="background:var(--danger)"></div>
+              <div class="anomaly-info">
+                <div class="anomaly-service">GCP BigQuery</div>
+                <div class="anomaly-detail">Spike detected · Today 02:14 UTC</div>
+              </div>
+              <div class="anomaly-spike">+340%</div>
+            </div>
+            <div class="anomaly-item">
+              <div class="anomaly-dot" style="background:var(--warn)"></div>
+              <div class="anomaly-info">
+                <div class="anomaly-service">AWS NAT Gateway</div>
+                <div class="anomaly-detail">Sustained elevation · 3 days</div>
+              </div>
+              <div class="anomaly-spike" style="color:var(--warn)">+87%</div>
+            </div>
+            <div class="anomaly-item">
+              <div class="anomaly-dot" style="background:var(--warn)"></div>
+              <div class="anomaly-info">
+                <div class="anomaly-service">Azure Egress (EU-West)</div>
+                <div class="anomaly-detail">Above forecast · Yesterday</div>
+              </div>
+              <div class="anomaly-spike" style="color:var(--warn)">+52%</div>
+            </div>
+          </div>
+          <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+            <div style="font-size:.72rem;color:var(--muted);margin-bottom:8px">MONTH SAVINGS PROGRESS</div>
+            <div style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:4px"><span>Optimizations applied</span><span style="color:var(--accent2)">$8,240</span></div>
+            <div class="progress-bar"><div class="progress-fill" style="width:17%;background:var(--accent2)"></div></div>
+            <div style="font-size:.68rem;color:var(--muted);margin-top:4px">$47,230 total opportunity remaining</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ COST EXPLORER PAGE ══ -->
+    <div class="page" id="page-costs">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total MTD</div>
+          <div class="kpi-value">$284,712</div>
+          <div class="kpi-delta up">▲ 8.3% vs Apr</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Daily Average</div>
+          <div class="kpi-value">$9,490</div>
+          <div class="kpi-delta up">▲ 5.1%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Projected Month-End</div>
+          <div class="kpi-value" style="color:var(--warn)">$381,500</div>
+          <div class="kpi-delta">Based on 30-day run rate</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Committed Savings</div>
+          <div class="kpi-value" style="color:var(--accent2)">$31,800</div>
+          <div class="kpi-delta">RIs + Savings Plans active</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Cost Breakdown Over Time</div>
+          <div class="tabs" style="margin-bottom:0">
+            <div class="tab active">By Cloud</div>
+            <div class="tab">By Service</div>
+            <div class="tab">By Team</div>
+            <div class="tab">By Region</div>
+          </div>
+        </div>
+        <div class="chart-wrap" style="height:260px"><canvas id="stackedChart"></canvas></div>
+      </div>
+      <div class="row row-2">
+        <div class="card">
+          <div class="card-header"><div class="card-title">Spend by Region</div></div>
+          <div class="chart-wrap" style="height:200px"><canvas id="regionChart"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">Tag Coverage</div></div>
+          <div style="font-size:.8rem;color:var(--muted);margin-bottom:12px">Resources with cost allocation tags — target is 90%</div>
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:4px"><span>AWS (1,842 resources)</span><span style="color:var(--accent2)">84%</span></div>
+              <div class="progress-bar"><div class="progress-fill" style="width:84%;background:var(--aws)"></div></div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:4px"><span>Azure (934 resources)</span><span style="color:var(--warn)">61%</span></div>
+              <div class="progress-bar"><div class="progress-fill" style="width:61%;background:var(--azure)"></div></div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:4px"><span>GCP (621 resources)</span><span style="color:var(--warn)">57%</span></div>
+              <div class="progress-bar"><div class="progress-fill" style="width:57%;background:var(--gcp)"></div></div>
+            </div>
+            <div style="font-size:.72rem;color:var(--muted);padding-top:4px;border-top:1px solid var(--border)">⚠ 823 untagged resources represent $41,200 in unallocated spend</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ BUDGETS PAGE ══ -->
+    <div class="page" id="page-budgets">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Monthly Budget</div>
+          <div class="kpi-value">$381,500</div>
+          <div class="kpi-sub">Approved FY2026 allocation</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Consumed MTD</div>
+          <div class="kpi-value" style="color:var(--warn)">$284,712</div>
+          <div class="kpi-delta up">74.6% of budget used</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Remaining</div>
+          <div class="kpi-value" style="color:var(--accent2)">$96,788</div>
+          <div class="kpi-sub">21 days left in May</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Over Budget</div>
+          <div class="kpi-value" style="color:var(--danger)">3</div>
+          <div class="kpi-sub">GCP Analytics, Dev/Stage, …</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Budget Tracker — May 2026</div>
+          <button class="btn btn-secondary" style="font-size:.72rem;padding:5px 10px">+ New Budget</button>
+        </div>
+        <table class="budget-table">
+          <thead>
+            <tr>
+              <th>Budget Name</th><th>Cloud</th><th>Period</th>
+              <th>Allocated</th><th>Spent</th><th>Progress</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="budget-rows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ══ RECOMMENDATIONS PAGE ══ -->
+    <div class="page" id="page-recommendations">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Opportunity</div>
+          <div class="kpi-value" style="color:var(--accent2)">$47,230</div>
+          <div class="kpi-sub">Across 12 recommendations</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">High Priority</div>
+          <div class="kpi-value" style="color:var(--danger)">4</div>
+          <div class="kpi-sub">Immediate action required</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Quick Wins (Low Effort)</div>
+          <div class="kpi-value">7</div>
+          <div class="kpi-sub">$9,680 savings available</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Savings Realized YTD</div>
+          <div class="kpi-value" style="color:var(--accent2)">$89,400</div>
+          <div class="kpi-sub">From 23 completed actions</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Optimization Recommendations</div>
+          <div class="tabs" style="margin-bottom:0">
+            <div class="tab active">All (12)</div>
+            <div class="tab">AWS (5)</div>
+            <div class="tab">Azure (4)</div>
+            <div class="tab">GCP (3)</div>
+          </div>
+        </div>
+        <div class="reco-list" id="reco-list"></div>
+      </div>
+    </div>
+
+    <!-- ══ ANOMALIES PAGE ══ -->
+    <div class="page" id="page-anomalies">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Active Anomalies</div>
+          <div class="kpi-value" style="color:var(--danger)">3</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Resolved (30d)</div>
+          <div class="kpi-value" style="color:var(--accent2)">18</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Excess Spend (Active)</div>
+          <div class="kpi-value" style="color:var(--warn)">$24,180</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ML Detection Rate</div>
+          <div class="kpi-value">97%</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-title">Anomaly Detection — Daily Total Spend</div></div>
+        <div class="chart-wrap" style="height:220px;margin-bottom:18px"><canvas id="anomalyChart"></canvas></div>
+        <div>
+          <div class="anomaly-item" style="padding:14px 0">
+            <div class="anomaly-dot" style="background:var(--danger);width:12px;height:12px"></div>
+            <div class="anomaly-info">
+              <div class="anomaly-service">GCP BigQuery — Data & Analytics team</div>
+              <div class="anomaly-detail">Detected: 2026-05-10 02:14 UTC · Duration: 6 hrs ongoing · Root cause: unoptimized ad-hoc queries by new analyst · Excess: $12,400</div>
+            </div>
+            <span class="status-badge badge-over">Critical</span>
+          </div>
+          <div class="anomaly-item" style="padding:14px 0">
+            <div class="anomaly-dot" style="background:var(--warn);width:12px;height:12px"></div>
+            <div class="anomaly-info">
+              <div class="anomaly-service">AWS NAT Gateway — us-east-1 (Platform Eng)</div>
+              <div class="anomaly-detail">Detected: 2026-05-07 · Duration: 3 days · Root cause: misconfigured VPC peering routing · Excess: $8,200</div>
+            </div>
+            <span class="status-badge badge-warn">Warning</span>
+          </div>
+          <div class="anomaly-item" style="padding:14px 0">
+            <div class="anomaly-dot" style="background:var(--warn);width:12px;height:12px"></div>
+            <div class="anomaly-info">
+              <div class="anomaly-service">Azure Data Egress — West Europe</div>
+              <div class="anomaly-detail">Detected: 2026-05-09 · Duration: 28 hrs · Root cause: large dataset export without CDN routing · Excess: $3,580</div>
+            </div>
+            <span class="status-badge badge-warn">Warning</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ WASTE FINDER PAGE ══ -->
+    <div class="page" id="page-waste">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Idle Resources</div>
+          <div class="kpi-value" style="color:var(--danger)">47</div>
+          <div class="kpi-sub">$18,340 / mo wasteabled</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Unattached Storage</div>
+          <div class="kpi-value" style="color:var(--warn)">$4,120</div>
+          <div class="kpi-sub">86 volumes / disks</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Oversized Instances</div>
+          <div class="kpi-value" style="color:var(--warn)">23</div>
+          <div class="kpi-sub">$9,870 / mo potential</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Old Snapshots</div>
+          <div class="kpi-value">$1,240</div>
+          <div class="kpi-sub">312 snapshots &gt; 90 days</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-title">Waste by Category</div></div>
+        <div class="chart-wrap" style="height:260px"><canvas id="wasteChart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- ══ ALLOCATION PAGE ══ -->
+    <div class="page" id="page-allocation">
+      <div class="card">
+        <div class="card-header"><div class="card-title">Cost Allocation by Team — May 2026</div></div>
+        <div class="chart-wrap" style="height:260px"><canvas id="allocationChart"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-title">Showback Report</div></div>
+        <table class="budget-table">
+          <thead><tr><th>Team</th><th>Budget</th><th>AWS</th><th>Azure</th><th>GCP</th><th>Total</th><th>vs Budget</th></tr></thead>
+          <tbody>
+            <tr><td>Platform Engineering</td><td>$70,500</td><td>$42,100</td><td>$18,200</td><td>$12,400</td><td><strong>$72,700</strong></td><td><span class="status-badge badge-warn">+3%</span></td></tr>
+            <tr><td>Data &amp; Analytics</td><td>$56,600</td><td>$28,600</td><td>$14,100</td><td>$24,100</td><td><strong>$66,800</strong></td><td><span class="status-badge badge-over">+18%</span></td></tr>
+            <tr><td>Product Backend</td><td>$62,000</td><td>$31,200</td><td>$22,400</td><td>$7,200</td><td><strong>$60,800</strong></td><td><span class="status-badge badge-ok">−2%</span></td></tr>
+            <tr><td>ML / AI Infrastructure</td><td>$55,000</td><td>$19,400</td><td>$28,600</td><td>$4,200</td><td><strong>$52,200</strong></td><td><span class="status-badge badge-ok">−5%</span></td></tr>
+            <tr><td>DevOps / CI-CD</td><td>$32,400</td><td>$17,150</td><td>$14,080</td><td>$980</td><td><strong>$32,210</strong></td><td><span class="status-badge badge-ok">On budget</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ══ REPORTS ══ -->
+    <div class="page" id="page-reports">
+      <div class="card" style="text-align:center;padding:60px">
+        <div style="font-size:2.5rem">📄</div>
+        <div style="font-size:1rem;font-weight:600;margin-top:12px">Reports</div>
+        <div style="font-size:.8rem;color:var(--muted);margin-top:6px">Scheduled and on-demand PDF / CSV exports will appear here.</div>
+        <button class="btn btn-primary" style="margin:18px auto 0;display:inline-flex">+ Generate Report</button>
+      </div>
+    </div>
+
+    <!-- ══ SETTINGS ══ -->
+    <div class="page" id="page-settings">
+      <div class="card" style="text-align:center;padding:60px">
+        <div style="font-size:2.5rem">⚙</div>
+        <div style="font-size:1rem;font-weight:600;margin-top:12px">Settings</div>
+        <div style="font-size:.8rem;color:var(--muted);margin-top:6px">Cloud account connections, alert thresholds, notification rules, and team management.</div>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</main>
+
+<!-- ══════════ CHATBOT ══════════ -->
+<button class="chat-fab" onclick="toggleChat()" title="Open FinOps AI">
+  🤖
+  <span class="fab-badge" id="fab-badge">1</span>
+</button>
+
+<div class="chat-panel" id="chatPanel">
+  <div class="chat-header">
+    <div class="bot-avatar">🤖<div class="bot-online"></div></div>
+    <div>
+      <div class="bot-name">FinOps AI</div>
+      <div class="bot-desc">Powered by CloudFinOps Intelligence</div>
+    </div>
+    <div class="chat-header-actions">
+      <button class="chat-icon-btn" title="Clear chat" onclick="clearChat()">🗑</button>
+      <button class="chat-icon-btn" title="Close" onclick="toggleChat()">✕</button>
+    </div>
+  </div>
+
+  <div class="chat-messages" id="chatMessages"></div>
+
+  <div class="chat-suggestions" id="chatSuggestions"></div>
+
+  <div class="chat-input-row">
+    <textarea id="chatInput" rows="1" placeholder="Ask about costs, budgets, savings…"
+      onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+    <button class="send-btn" id="sendBtn" onclick="sendMessage()">➤</button>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════
+   NAVIGATION
+═══════════════════════════════════════════ */
+function navigate(id, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-' + id).classList.add('active');
+  if (el) el.classList.add('active');
+  const titles = {
+    dashboard:'Dashboard', costs:'Cost Explorer', budgets:'Budgets',
+    recommendations:'Recommendations', anomalies:'Anomalies', waste:'Waste Finder',
+    allocation:'Cost Allocation', reports:'Reports', settings:'Settings'
+  };
+  document.getElementById('page-title').textContent = titles[id] || id;
+  initCharts();
+}
+
+/* ═══════════════════════════════════════════
+   CHARTS
+═══════════════════════════════════════════ */
+const FONT = { family: '-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif', size: 11 };
+const gridColor = 'rgba(48,54,61,0.8)';
+const baseOpts = {
+  responsive: true, maintainAspectRatio: false,
+  plugins: { legend: { labels: { color: '#8b949e', font: FONT, boxWidth: 10 } } },
+  scales: {
+    x: { ticks: { color: '#8b949e', font: FONT }, grid: { color: gridColor } },
+    y: { ticks: { color: '#8b949e', font: FONT, callback: v => '$' + (v/1000).toFixed(0) + 'k' }, grid: { color: gridColor } }
+  }
+};
+const days = ['Apr 20','Apr 22','Apr 24','Apr 26','Apr 28','Apr 30','May 2','May 4','May 6','May 8','May 10'];
+const charts = {};
+function destroyChart(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
+
+function initCharts() {
+  if (document.getElementById('trendChart') && document.getElementById('page-dashboard').classList.contains('active')) {
+    destroyChart('trend');
+    charts.trend = new Chart(document.getElementById('trendChart'), {
+      type: 'line',
+      data: {
+        labels: days,
+        datasets: [
+          { label:'AWS',   data:[4200,4600,4100,4800,5200,4700,5100,5600,5800,6100,6300], borderColor:'#ff9900', backgroundColor:'rgba(255,153,0,.08)', tension:.35, fill:true, pointRadius:2 },
+          { label:'Azure', data:[2800,3100,2900,3300,3100,2900,3400,3600,3500,3700,3900], borderColor:'#0078d4', backgroundColor:'rgba(0,120,212,.08)', tension:.35, fill:true, pointRadius:2 },
+          { label:'GCP',   data:[1200,1300,1100,1400,1200,1600,1400,1500,1800,4200,4400], borderColor:'#4285f4', backgroundColor:'rgba(66,133,244,.08)', tension:.35, fill:true, pointRadius:2 },
+        ]
+      },
+      options: { ...baseOpts, plugins: { ...baseOpts.plugins, tooltip: { mode:'index', intersect:false } } }
+    });
+  }
+  if (document.getElementById('donutChart') && document.getElementById('page-dashboard').classList.contains('active')) {
+    destroyChart('donut');
+    charts.donut = new Chart(document.getElementById('donutChart'), {
+      type: 'doughnut',
+      data: {
+        labels: ['AWS $138k', 'Azure $97k', 'GCP $49k'],
+        datasets: [{ data: [138450,97380,48882], backgroundColor:['#ff9900','#0078d4','#4285f4'], borderWidth:0, hoverOffset:6 }]
+      },
+      options: {
+        responsive:true, maintainAspectRatio:false, cutout:'68%',
+        plugins: { legend: { position:'bottom', labels:{ color:'#8b949e', font:FONT, boxWidth:10, padding:14 } } }
+      }
+    });
+  }
+  if (document.getElementById('stackedChart') && document.getElementById('page-costs').classList.contains('active')) {
+    destroyChart('stacked');
+    charts.stacked = new Chart(document.getElementById('stackedChart'), {
+      type: 'bar',
+      data: {
+        labels: days,
+        datasets: [
+          { label:'AWS',   data:[4200,4600,4100,4800,5200,4700,5100,5600,5800,6100,6300], backgroundColor:'rgba(255,153,0,.8)' },
+          { label:'Azure', data:[2800,3100,2900,3300,3100,2900,3400,3600,3500,3700,3900], backgroundColor:'rgba(0,120,212,.8)' },
+          { label:'GCP',   data:[1200,1300,1100,1400,1200,1600,1400,1500,1800,4200,4400], backgroundColor:'rgba(66,133,244,.8)' },
+        ]
+      },
+      options: { ...baseOpts, plugins:{...baseOpts.plugins, tooltip:{mode:'index'}}, scales:{...baseOpts.scales, x:{...baseOpts.scales.x,stacked:true}, y:{...baseOpts.scales.y,stacked:true}} }
+    });
+  }
+  if (document.getElementById('regionChart') && document.getElementById('page-costs').classList.contains('active')) {
+    destroyChart('region');
+    charts.region = new Chart(document.getElementById('regionChart'), {
+      type: 'bar',
+      data: {
+        labels: ['us-east-1','eu-west-1','us-west-2','ap-southeast-1','eu-north-1','asia-east-1'],
+        datasets: [{ data:[98400,62100,48800,34200,28900,12310], backgroundColor:'rgba(88,166,255,.7)', borderRadius:4 }]
+      },
+      options: { ...baseOpts, indexAxis:'y', plugins:{legend:{display:false}}, scales:{ x:{...baseOpts.scales.x}, y:{ticks:{color:'#8b949e',font:FONT},grid:{color:gridColor}} } }
+    });
+  }
+  if (document.getElementById('anomalyChart') && document.getElementById('page-anomalies').classList.contains('active')) {
+    destroyChart('anomaly');
+    charts.anomaly = new Chart(document.getElementById('anomalyChart'), {
+      type: 'line',
+      data: {
+        labels: days,
+        datasets: [
+          { label:'Actual',   data:[8200,9100,8800,9400,9200,9800,10100,10400,10200,22400,21800], borderColor:'#58a6ff', tension:.3, fill:false, pointRadius:3 },
+          { label:'Forecast', data:[8500,8700,8900,9100,9300,9500,9700,9900,10100,10300,10500], borderColor:'#8b949e', borderDash:[5,5], tension:.3, fill:false, pointRadius:0 },
+        ]
+      },
+      options: baseOpts
+    });
+  }
+  if (document.getElementById('wasteChart') && document.getElementById('page-waste').classList.contains('active')) {
+    destroyChart('waste');
+    charts.waste = new Chart(document.getElementById('wasteChart'), {
+      type: 'bar',
+      data: {
+        labels:['Idle EC2 (us-east-1)','Idle Azure VMs','Idle GCP VMs','Unattached EBS Vols','Unattached Azure Disks','Oversized RDS','Old Snapshots (>90d)','Unused Elastic IPs'],
+        datasets:[{ label:'Monthly Waste ($)', data:[8200,5400,4740,2300,1820,9870,1240,680], backgroundColor:'rgba(248,81,73,.7)', borderRadius:4 }]
+      },
+      options:{ ...baseOpts, plugins:{legend:{display:false}}, indexAxis:'y', scales:{x:{...baseOpts.scales.x},y:{ticks:{color:'#8b949e',font:FONT},grid:{color:gridColor}}} }
+    });
+  }
+  if (document.getElementById('allocationChart') && document.getElementById('page-allocation').classList.contains('active')) {
+    destroyChart('allocation');
+    charts.allocation = new Chart(document.getElementById('allocationChart'), {
+      type: 'bar',
+      data: {
+        labels:['Platform Eng','Data & Analytics','Product Backend','ML / AI Infra','DevOps / CI-CD'],
+        datasets:[
+          { label:'AWS',   data:[42100,28600,31200,19400,17150], backgroundColor:'rgba(255,153,0,.8)' },
+          { label:'Azure', data:[18200,14100,22400,28600,14080], backgroundColor:'rgba(0,120,212,.8)' },
+          { label:'GCP',   data:[12400,24100,7200,4200,980],    backgroundColor:'rgba(66,133,244,.8)' },
+        ]
+      },
+      options:{ ...baseOpts, plugins:{...baseOpts.plugins, tooltip:{mode:'index'}}, scales:{x:{...baseOpts.scales.x,stacked:true},y:{...baseOpts.scales.y,stacked:true}} }
+    });
+  }
+}
+
+/* ── Budget data ── */
+const budgets = [
+  { name:'Production — AWS',     cloud:'AWS',   budget:150000, spent:138450 },
+  { name:'Production — Azure',   cloud:'Azure', budget:100000, spent:97380  },
+  { name:'Analytics — GCP',      cloud:'GCP',   budget:35000,  spent:48882  },
+  { name:'Dev / Staging — All',  cloud:'All',   budget:40000,  spent:28100  },
+  { name:'ML Training Cluster',  cloud:'Azure', budget:25000,  spent:18900  },
+  { name:'Data Lake (S3/GCS)',   cloud:'AWS',   budget:20000,  spent:14200  },
+  { name:'CI/CD Pipeline',       cloud:'All',   budget:15000,  spent:11500  },
+];
+function renderBudgets() {
+  const tbody = document.getElementById('budget-rows');
+  if (!tbody) return;
+  tbody.innerHTML = budgets.map(b => {
+    const pct = Math.round(b.spent / b.budget * 100);
+    const status = pct > 100 ? ['badge-over','Over Budget'] : pct > 80 ? ['badge-warn','At Risk'] : ['badge-ok','On Track'];
+    const barColor = pct > 100 ? 'var(--danger)' : pct > 80 ? 'var(--warn)' : 'var(--accent2)';
+    return `<tr>
+      <td><strong>${b.name}</strong></td>
+      <td><span style="font-size:.72rem;color:var(--muted)">${b.cloud}</span></td>
+      <td>Monthly</td>
+      <td>$${b.budget.toLocaleString()}</td>
+      <td>$${b.spent.toLocaleString()}</td>
+      <td style="width:160px">
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="progress-bar" style="flex:1"><div class="progress-fill" style="width:${Math.min(pct,100)}%;background:${barColor}"></div></div>
+          <span style="font-size:.7rem;color:var(--muted);width:34px;text-align:right">${pct}%</span>
+        </div>
+      </td>
+      <td><span class="status-badge ${status[0]}">${status[1]}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+/* ── Recommendations data ── */
+const recos = [
+  { priority:'high',   icon:'📉', title:'Purchase 3-year Reserved Instances for EC2 baseline',  desc:'On-demand baseline is ~$38k/mo in us-east-1. 3-yr RIs offer up to 72% discount vs on-demand.',         saving:'$14,400/mo', cloud:'AWS'   },
+  { priority:'high',   icon:'🔄', title:'Migrate BigQuery on-demand to flat-rate capacity slots',desc:'Analytics query traffic is consistent (avg 18TB/day). Flat-rate slots eliminate per-TB charges.',       saving:'$8,200/mo',  cloud:'GCP'   },
+  { priority:'high',   icon:'🖥', title:'Terminate 14 idle EC2 instances in us-east-1',          desc:'Avg CPU < 2% over 30 days. These are orphaned dev instances created by the data pipeline team.',        saving:'$4,320/mo',  cloud:'AWS'   },
+  { priority:'high',   icon:'💾', title:'Delete 86 unattached EBS volumes',                      desc:'Detached 60+ days with no snapshot or read activity. 42 are from terminated instances.',                saving:'$2,300/mo',  cloud:'AWS'   },
+  { priority:'medium', icon:'📦', title:'Right-size 23 Azure VMs from B4ms to B2ms',             desc:'CPU p95 < 28%, memory p95 < 35% over 14 days. Confirmed low-risk by Platform team.',                   saving:'$9,870/mo',  cloud:'Azure' },
+  { priority:'medium', icon:'🔧', title:'Apply Azure Hybrid Benefit to 14 SQL databases',        desc:'You hold active SQL Server Enterprise licenses. AHB removes the Azure SQL license surcharge.',           saving:'$3,100/mo',  cloud:'Azure' },
+  { priority:'medium', icon:'🌐', title:'Enable S3 Intelligent-Tiering on data-archive-* buckets',desc:'Access pattern shows 78% of objects not accessed in 30+ days. IT saves storage tier charges automatically.',saving:'$1,840/mo', cloud:'AWS'  },
+  { priority:'medium', icon:'🗂', title:'Purge 312 snapshots older than 90 days',                desc:'No restore requests in 6 months. Retention policy allows 90-day deletion. Requires ops approval.',       saving:'$1,240/mo',  cloud:'AWS'   },
+  { priority:'low',    icon:'🌍', title:'Consolidate from 3 Azure regions to 2 (retire EU-North)',desc:'EU-North hosts 8 workloads < 50 rps. Migrate to EU-West with < 8ms added latency.',                      saving:'$1,200/mo',  cloud:'Azure' },
+  { priority:'low',    icon:'📊', title:'Enable GCP Committed Use Discounts for GKE node pools', desc:'GKE node pools run stable baseline. 1-year CUD on n2-standard-8 nodes applied automatically.',          saving:'$760/mo',    cloud:'GCP'   },
+  { priority:'low',    icon:'🔁', title:'Enable S3 lifecycle rules on logs-* buckets',            desc:'Logs older than 30 days can move to Glacier Instant Retrieval. 90-day delete for audit compliance.',    saving:'$640/mo',    cloud:'AWS'   },
+  { priority:'low',    icon:'⚡', title:'Convert GCP GKE Spot nodes for batch workloads',         desc:'ML batch jobs are fault-tolerant. Spot pricing saves 60–91% vs regular nodes.',                         saving:'$520/mo',    cloud:'GCP'   },
+];
+function renderRecos() {
+  const list = document.getElementById('reco-list');
+  if (!list) return;
+  list.innerHTML = recos.map(r => `
+    <div class="reco-item ${r.priority}">
+      <div class="reco-icon">${r.icon}</div>
+      <div style="flex:1">
+        <div class="reco-title">${r.title}</div>
+        <div class="reco-desc">${r.desc}</div>
+        <div style="display:flex;gap:16px;margin-top:5px;align-items:center">
+          <div class="reco-saving">💰 Save ${r.saving}</div>
+          <div class="reco-cloud">${r.cloud}</div>
+          <div class="reco-cloud" style="text-transform:capitalize;color:${r.priority==='high'?'var(--danger)':r.priority==='medium'?'var(--warn)':'var(--accent)'}">${r.priority} priority</div>
+        </div>
+      </div>
+      <button class="btn btn-secondary" style="font-size:.7rem;padding:5px 10px;flex-shrink:0">Review</button>
+    </div>`).join('');
+}
+
+function updatePeriod(v) { initCharts(); }
+
+document.querySelectorAll('.tabs').forEach(group => {
+  group.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      group.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+    });
+  });
+});
+
+renderBudgets();
+renderRecos();
+initCharts();
+
+/* ═══════════════════════════════════════════
+   CHATBOT ENGINE
+═══════════════════════════════════════════ */
+let chatOpen = false;
+let chatHistory = [];
+const now = () => new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+
+/* ── Knowledge base (rich HTML responses) ── */
+const KB = [
+  {
+    id: 'greeting',
+    match: /^(hi|hello|hey|good morning|good afternoon|howdy|sup|yo)\b/i,
+    response: () => `Hey Kenneth! 👋 I'm your <b>FinOps AI</b> assistant.<br><br>
+Here's today's snapshot for <b>Red Armour</b> (May 2026):
+<div class="metric-row">
+  <div class="metric-chip">💸 MTD Spend: <b>$284,712</b></div>
+  <div class="metric-chip">⚠ 3 anomalies active</div>
+  <div class="metric-chip">💡 $47k savings available</div>
+</div>
+The biggest thing needing attention right now is a <span class="r">+340% BigQuery spike</span> from the Data & Analytics team — detected at 02:14 UTC today.<br><br>
+What would you like to dig into?`,
+    chips: ['What caused the BigQuery spike?', 'Show me top savings', 'Which team is over budget?', 'Explain cloud efficiency score']
+  },
+
+  {
+    id: 'spend_overview',
+    match: /total spend|overall cost|how much (are we|did we)|mtd|month to date|monthly cost|spending this month|current spend/i,
+    response: () => `Our <b>month-to-date spend is $284,712</b> (10 of 31 days).<br><br>
+<div class="section">By Cloud Provider</div>
+<ul>
+  <li><span class="aw">AWS</span>: $138,450 (48.6%) — ▲6.1% MoM</li>
+  <li><span class="az">Azure</span>: $97,380 (34.2%) — ▲3.4% MoM</li>
+  <li><span class="gc">GCP</span>: $48,882 (17.2%) — <span class="r">▲21.8% MoM ⚠</span></li>
+</ul>
+<hr class="divider">
+<b>Full-month forecast</b>: <span class="w">$381,500</span> — equal to our approved budget. GCP's spike is what's putting us at risk of an overrun.
+<br><br><span class="nav-link" onclick="navigate('costs', document.querySelector('[onclick*=costs]'))">→ Open Cost Explorer</span>`,
+    chips: ['Why is GCP up 21%?', 'What are the top services?', 'What is our budget status?']
+  },
+
+  {
+    id: 'bigquery_spike',
+    match: /bigquery|bq spike|gcp spike|query spike|analytics spike|340%/i,
+    response: () => `This is our <span class="r">most urgent issue right now</span>.<br><br>
+<div class="section">What happened</div>
+At <b>02:14 UTC today</b>, our anomaly detector flagged BigQuery spend jumping <span class="r">+340%</span> above baseline. This has been running for <b>6 hours</b> with an estimated excess cost of <b>$12,400</b> so far.<br><br>
+<div class="section">Root cause identified</div>
+A new analyst on the <b>Data & Analytics team</b> ran a series of unoptimized ad-hoc queries against the <b>raw_events</b> dataset — full table scans on a 4.2 TB table, triggered 7 times without partition filters. Each query processed ~30GB at $5/TB = ~$150/query.<br><br>
+<div class="section">Recommended actions</div>
+<ul>
+  <li>Apply <b>BigQuery slot reservation</b> (flat-rate) — our recommendation saves $8,200/mo</li>
+  <li>Set per-user query cost controls in IAM (max 1TB/query for analysts)</li>
+  <li>Enforce partition filter on <b>raw_events</b> table</li>
+  <li>Add query approval workflow for scans > 100GB</li>
+</ul>
+<span class="nav-link" onclick="navigate('anomalies', document.querySelector('[onclick*=anomalies]'))">→ View Anomaly Detail</span>`,
+    chips: ['How do BigQuery slots work?', 'Show me the top GCP recommendation', 'Who owns the Data & Analytics budget?']
+  },
+
+  {
+    id: 'aws_costs',
+    match: /aws cost|amazon cost|ec2 cost|aws spend|aws bill/i,
+    response: () => `<span class="aw">AWS is our largest cloud</span> at <b>$138,450 MTD</b> (48.6% of total).<br><br>
+<div class="section">Top AWS Services</div>
+<ul>
+  <li><b>EC2 Instances</b>: $62,140 — #1 overall driver</li>
+  <li><b>S3 Storage</b>: $28,390 — relatively flat</li>
+  <li><b>RDS</b>: $14,200 — stable</li>
+  <li><b>CloudFront CDN</b>: $9,420 — ▲4% this month</li>
+  <li><b>NAT Gateway</b>: elevated ⚠ (anomaly active)</li>
+</ul>
+<div class="section">Savings Opportunity on AWS</div>
+<ul>
+  <li>3-yr EC2 Reserved Instances → <span class="g">save $14,400/mo</span></li>
+  <li>Terminate 14 idle EC2s → <span class="g">save $4,320/mo</span></li>
+  <li>Delete 86 EBS volumes → <span class="g">save $2,300/mo</span></li>
+  <li>S3 Intelligent-Tiering → <span class="g">save $1,840/mo</span></li>
+</ul>
+<b>Total AWS savings potential: <span class="g">$24,140/mo</span></b>
+<br><br><span class="nav-link" onclick="navigate('recommendations', document.querySelector('[onclick*=recommendations]'))">→ See all AWS recommendations</span>`,
+    chips: ['Tell me about EC2 Reserved Instances', 'What are NAT Gateway charges?', 'What is S3 Intelligent-Tiering?']
+  },
+
+  {
+    id: 'azure_costs',
+    match: /azure cost|azure spend|azure bill|microsoft cloud cost/i,
+    response: () => `<span class="az">Azure</span> is our #2 cloud at <b>$97,380 MTD</b> (34.2% of total), up 3.4% MoM.<br><br>
+<div class="section">Top Azure Services</div>
+<ul>
+  <li><b>Azure VMs</b>: $41,220 — ML / AI Infra team is the largest consumer</li>
+  <li><b>Azure SQL DB</b>: $19,870 — 14 databases, 3 undersized</li>
+  <li><b>Azure Blob / ADLS</b>: $11,400 — Data Lake storage</li>
+  <li><b>Azure Egress (EU-West)</b>: elevated ⚠ (anomaly: +52%)</li>
+</ul>
+<div class="section">Savings on Azure</div>
+<ul>
+  <li>Right-size 23 VMs → <span class="g">save $9,870/mo</span></li>
+  <li>Azure Hybrid Benefit (SQL licenses) → <span class="g">save $3,100/mo</span></li>
+  <li>Retire EU-North region → <span class="g">save $1,200/mo</span></li>
+</ul>
+<span class="nav-link" onclick="navigate('costs', document.querySelector('[onclick*=costs]'))">→ Open Cost Explorer</span>`,
+    chips: ['What is Azure Hybrid Benefit?', 'How do I right-size VMs?', 'Show Azure budget status']
+  },
+
+  {
+    id: 'gcp_costs',
+    match: /gcp cost|google cloud cost|gcp spend|google spend/i,
+    response: () => `<span class="gc">GCP</span> is <b>$48,882 MTD</b> (17.2% of total) — the smallest cloud but <span class="r">fastest-growing at +21.8% MoM</span>.<br><br>
+<div class="section">Top GCP Services</div>
+<ul>
+  <li><b>BigQuery</b>: $18,340 — <span class="r">spiked +340% today</span></li>
+  <li><b>GKE Clusters</b>: $12,880 — ML batch workloads</li>
+  <li><b>Cloud Storage</b>: $6,200 — data lake replica</li>
+  <li><b>Compute Engine</b>: $5,400 — Data team VMs</li>
+  <li><b>Cloud Run</b>: $3,180 — event-driven microservices</li>
+</ul>
+<div class="section">Savings on GCP</div>
+<ul>
+  <li>BigQuery flat-rate slots → <span class="g">save $8,200/mo</span></li>
+  <li>GKE Committed Use Discounts → <span class="g">save $760/mo</span></li>
+  <li>Spot nodes for batch ML → <span class="g">save $520/mo</span></li>
+</ul>`,
+    chips: ['What caused the GCP spike?', 'Explain Committed Use Discounts', 'Compare clouds']
+  },
+
+  {
+    id: 'top_services',
+    match: /top service|biggest service|largest service|most expensive service|service cost/i,
+    response: () => `Here are the <b>top 8 services</b> by cost across all clouds:<br><br>
+<ul>
+  <li><span class="aw">EC2 Instances</span>: $62,140 (21.8%)</li>
+  <li><span class="az">Azure VMs</span>: $41,220 (14.5%)</li>
+  <li><span class="aw">S3 Storage</span>: $28,390 (10.0%)</li>
+  <li><span class="az">Azure SQL DB</span>: $19,870 (7.0%)</li>
+  <li><span class="gc">BigQuery</span>: $18,340 (6.4%) — <span class="r">⚠ anomaly</span></li>
+  <li><span class="aw">RDS</span>: $14,200 (5.0%)</li>
+  <li><span class="gc">GKE Clusters</span>: $12,880 (4.5%)</li>
+  <li><span class="aw">CloudFront</span>: $9,420 (3.3%)</li>
+</ul>
+Compute (VMs/EC2) accounts for <b>36.3%</b> of total spend — it's always the biggest lever.<br>
+<span class="nav-link" onclick="navigate('dashboard', document.querySelector('[onclick*=dashboard]'))">→ Dashboard top services panel</span>`,
+    chips: ['How can I reduce EC2 costs?', 'What is our compute efficiency?', 'Show savings recommendations']
+  },
+
+  {
+    id: 'savings',
+    match: /saving|optimiz|reduce cost|cut cost|save money|opportunity|how much can|potential/i,
+    response: () => `We have <b>$47,230/mo in identified savings</b> across 12 recommendations.<br><br>
+<div class="section">Top 5 by impact</div>
+<ul>
+  <li>📉 EC2 Reserved Instances (3-yr) — <span class="g">$14,400/mo</span> · AWS · High</li>
+  <li>🔄 BigQuery flat-rate slots — <span class="g">$8,200/mo</span> · GCP · High</li>
+  <li>📦 Right-size 23 Azure VMs — <span class="g">$9,870/mo</span> · Azure · Medium</li>
+  <li>🖥 Terminate 14 idle EC2s — <span class="g">$4,320/mo</span> · AWS · High</li>
+  <li>🔧 Azure Hybrid Benefit (SQL) — <span class="g">$3,100/mo</span> · Azure · Medium</li>
+</ul>
+<hr class="divider">
+<b>YTD savings realized</b>: <span class="g">$89,400</span> from 23 completed actions.<br><br>
+Acting on just the top 4 would save <span class="g">$36,890/mo</span> (~$443k/yr).
+<br><br><span class="nav-link" onclick="navigate('recommendations', document.querySelector('[onclick*=recommendations]'))">→ View all 12 recommendations</span>`,
+    chips: ['How do Reserved Instances work?', 'What are quick wins?', 'Show waste analysis']
+  },
+
+  {
+    id: 'budget_status',
+    match: /budget|over budget|budget status|budget alert|budget utiliz/i,
+    response: () => `We have a <b>$381,500 monthly budget</b>. Here's the current status:<br><br>
+<div class="section">Overall</div>
+<ul>
+  <li>Consumed: <span class="w">$284,712</span> (74.6%) — 10 of 31 days used</li>
+  <li>Remaining: <span class="g">$96,788</span></li>
+  <li>At current run rate we will <span class="r">use the full budget in 21 days</span></li>
+</ul>
+<div class="section">Over Budget ⚠</div>
+<ul>
+  <li><span class="r">Analytics — GCP</span>: $48,882 vs $35,000 budget (<b>+40%</b>)</li>
+</ul>
+<div class="section">At Risk (>80% used)</div>
+<ul>
+  <li><span class="w">Production — Azure</span>: 97.4% ($97,380 / $100,000)</li>
+  <li><span class="w">Production — AWS</span>: 92.3% ($138,450 / $150,000)</li>
+</ul>
+<span class="nav-link" onclick="navigate('budgets', document.querySelector('[onclick*=budgets]'))">→ View full Budget Tracker</span>`,
+    chips: ['How do I add a budget alert?', 'Which team is over budget?', 'Show cost by team']
+  },
+
+  {
+    id: 'anomalies',
+    match: /anomal|spike|unusual|outlier|alert|incident|unexpected cost/i,
+    response: () => `There are <b>3 active cost anomalies</b> right now:<br><br>
+<div class="section">Critical 🔴</div>
+<ul>
+  <li><b>GCP BigQuery</b>: +340% above baseline — detected 02:14 UTC today — excess: <span class="r">$12,400</span> so far</li>
+</ul>
+<div class="section">Warning 🟡</div>
+<ul>
+  <li><b>AWS NAT Gateway</b> (us-east-1): +87% for 3 days — excess: <span class="w">$8,200</span> — cause: misconfigured VPC peering</li>
+  <li><b>Azure Egress</b> (EU-West): +52% for 28 hrs — excess: <span class="w">$3,580</span> — cause: large dataset export without CDN</li>
+</ul>
+<hr class="divider">
+Total excess from active anomalies: <b>$24,180</b><br>
+Our ML model detects anomalies with <b>97% accuracy</b> (18 resolved in last 30 days).
+<br><br><span class="nav-link" onclick="navigate('anomalies', document.querySelector('[onclick*=anomalies]'))">→ Anomaly Detection page</span>`,
+    chips: ['What caused the NAT Gateway spike?', 'How does anomaly detection work?', 'BigQuery spike details']
+  },
+
+  {
+    id: 'waste',
+    match: /waste|idle|unused|unattach|orphan|zombie|oversized|right.?siz/i,
+    response: () => `We identified <b>$33,570/mo in cloud waste</b> across 3 providers:<br><br>
+<div class="section">By Category</div>
+<ul>
+  <li>🖥 Idle EC2 instances (14) — <span class="r">$8,200/mo</span> · 0–2% CPU 30+ days</li>
+  <li>📦 Oversized RDS instances — <span class="w">$9,870/mo</span> · 23 right-size candidates</li>
+  <li>☁ Idle Azure VMs (11) — <span class="w">$5,400/mo</span></li>
+  <li>🌐 Idle GCP VMs (8) — $4,740/mo</li>
+  <li>💾 Unattached EBS volumes (86) — $2,300/mo</li>
+  <li>🗂 Old snapshots (312, >90d) — $1,240/mo</li>
+  <li>🔌 Unused Elastic IPs — $680/mo</li>
+</ul>
+Eliminating idle resources alone would save <span class="g">$18,340/mo = $220k/yr</span>.
+<br><br><span class="nav-link" onclick="navigate('waste', document.querySelector('[onclick*=waste]'))">→ Open Waste Finder</span>`,
+    chips: ['How do I safely terminate idle EC2?', 'What are unattached EBS volumes?', 'Show cost allocation']
+  },
+
+  {
+    id: 'team_allocation',
+    match: /team|allocation|showback|chargeback|who owns|which team|department/i,
+    response: () => `Here's the <b>May 2026 showback</b> by engineering team:<br><br>
+<ul>
+  <li><b>Platform Engineering</b>: $72,700 — budget $70,500 — <span class="w">+3%</span></li>
+  <li><b>Data & Analytics</b>: $66,800 — budget $56,600 — <span class="r">+18% ⚠</span></li>
+  <li><b>Product Backend</b>: $60,800 — budget $62,000 — <span class="g">−2%</span></li>
+  <li><b>ML / AI Infrastructure</b>: $52,200 — budget $55,000 — <span class="g">−5%</span></li>
+  <li><b>DevOps / CI-CD</b>: $32,210 — budget $32,400 — <span class="g">On budget</span></li>
+</ul>
+<hr class="divider">
+<b>Data & Analytics</b> is the only team significantly over budget, largely due to the BigQuery anomaly today and consistent GCP overuse ($24,100 vs $14,000 expected).
+<br><br><span class="nav-link" onclick="navigate('allocation', document.querySelector('[onclick*=allocation]'))">→ View Allocation Report</span>`,
+    chips: ['What is showback vs chargeback?', 'How do I improve tag coverage?', 'Data & Analytics over budget details']
+  },
+
+  {
+    id: 'reserved_instances',
+    match: /reserved instance|ri |savings plan|commitment|3.year|1.year|committed discount/i,
+    response: () => `<b>Reserved Instances (RIs)</b> and <b>Savings Plans</b> are commitment-based discounts:<br><br>
+<div class="section">Our current situation</div>
+<ul>
+  <li>Active Savings Plans + RIs save us <span class="g">$31,800/mo</span></li>
+  <li>Recommendation: purchase <b>3-yr RIs for EC2 baseline</b> (~$38k/mo on-demand in us-east-1)</li>
+  <li>Estimated saving: <span class="g">$14,400/mo ($172,800/yr)</span></li>
+</ul>
+<div class="section">How it works</div>
+RIs give up to <b>72% discount</b> (3-yr, all-upfront) vs on-demand. Our EC2 baseline has been consistent for 6 months — strong candidate. Convertible RIs add flexibility to change instance type.<br><br>
+<div class="section">GCP equivalent</div>
+GCP Committed Use Discounts (CUDs) work similarly — we have a recommendation to apply CUDs to GKE nodes for <span class="g">$760/mo savings</span>.`,
+    chips: ['What is cloud efficiency score?', 'Show top savings', 'How does Azure Hybrid Benefit work?']
+  },
+
+  {
+    id: 'efficiency',
+    match: /efficiency|efficiency score|unit cost|unit econom|cost per request|performance/i,
+    response: () => `Our <b>Cloud Efficiency Score is 68 / 100</b>, up 4 points from last month.<br><br>
+<div class="section">Score breakdown</div>
+<ul>
+  <li>RI / CUD coverage: <b>61%</b> (target 80%) — ⬆ improving</li>
+  <li>Idle resource rate: <b>12%</b> (target &lt;5%) — ⚠ high</li>
+  <li>Tag coverage: <b>71%</b> blended (target 90%) — ⚠ needs work</li>
+  <li>Budget adherence: <b>74.6%</b> consumed — on track</li>
+  <li>Anomaly resolution time: <b>4.2 hrs avg</b> (target &lt;2 hrs)</li>
+</ul>
+<div class="section">Unit Cost</div>
+$1.24 per 1,000 API requests — down from $1.31 last month. Target is <b>$1.00</b> by Q3 2026.<br><br>
+Getting RI coverage to 80% and eliminating idle resources would push our score to ~<span class="g">79/100</span>.`,
+    chips: ['How do I improve tag coverage?', 'What is RI coverage?', 'Show waste analysis']
+  },
+
+  {
+    id: 'tag_coverage',
+    match: /tag|tagging|untagged|tag coverage|cost allocation tag/i,
+    response: () => `<b>Tag coverage</b> determines how much spend we can attribute to teams/projects.<br><br>
+<div class="section">Current State</div>
+<ul>
+  <li><span class="aw">AWS</span>: <span class="g">84%</span> of 1,842 resources tagged</li>
+  <li><span class="az">Azure</span>: <span class="w">61%</span> of 934 resources tagged</li>
+  <li><span class="gc">GCP</span>: <span class="w">57%</span> of 621 resources tagged</li>
+</ul>
+<b>823 untagged resources = $41,200/mo unallocated spend</b> — we can't charge this back to teams.<br><br>
+<div class="section">Required tags (policy)</div>
+<ul>
+  <li><code>team</code> — e.g. platform-engineering</li>
+  <li><code>environment</code> — prod / staging / dev</li>
+  <li><code>cost-center</code> — e.g. CC-2041</li>
+</ul>
+Enforcing tags via AWS SCP / Azure Policy / GCP org constraints is the recommended fix.`,
+    chips: ['Which team has lowest tag compliance?', 'How do I enforce tags in AWS?', 'Show cost allocation']
+  },
+
+  {
+    id: 'forecast',
+    match: /forecast|predict|project|end of month|month end|what will|expected cost/i,
+    response: () => `Based on the 30-day run rate, our <b>month-end forecast is $381,500</b> — exactly our budget.<br><br>
+<div class="section">Risk: GCP overage</div>
+The <span class="r">BigQuery spike (ongoing)</span> adds $12,400 to today's GCP bill. If not resolved in the next 4 hours, we'll exceed the $35k GCP budget by ~<span class="r">$14,000</span>.<br><br>
+<div class="section">Forecast by cloud</div>
+<ul>
+  <li><span class="aw">AWS</span>: ~$182k (budget $150k — <span class="r">+21%</span> if RI action delayed)</li>
+  <li><span class="az">Azure</span>: ~$126k (budget $100k — <span class="r">over by $26k</span>)</li>
+  <li><span class="gc">GCP</span>: ~$73k (budget $35k — <span class="r">over by $38k if spike continues</span>)</li>
+</ul>
+Immediate action on the BigQuery anomaly is the #1 priority to land within budget.`,
+    chips: ['What actions reduce GCP forecast?', 'What is our YTD spend?', 'Show budget status']
+  },
+
+  {
+    id: 'finops_concept',
+    match: /what is finops|finops framework|finops principle|finops phase|finops maturity|finops team/i,
+    response: () => `<b>FinOps</b> (Cloud Financial Operations) is the practice of bringing financial accountability to cloud spend — enabling engineering, finance, and business to collaborate.<br><br>
+<div class="section">The 3 FinOps Phases</div>
+<ul>
+  <li><b>Inform</b> — Visibility: know what you're spending and who owns it</li>
+  <li><b>Optimize</b> — Take action: RIs, right-sizing, waste elimination</li>
+  <li><b>Operate</b> — Continuous process: budgets, showbacks, KPIs</li>
+</ul>
+<div class="section">FinOps Principles (FOCUS)</div>
+<ul>
+  <li>Teams own their cloud usage</li>
+  <li>Decisions are driven by business value</li>
+  <li>Everyone takes responsibility for cloud costs</li>
+  <li>FinOps data is timely and accessible</li>
+</ul>
+<b>Where Red Armour stands</b>: We're in the <span class="g">Optimize phase</span> with strong anomaly detection and allocation, but tag coverage and RI adoption need work to reach the <b>Operate</b> phase fully.`,
+    chips: ['What is our efficiency score?', 'What is the FOCUS spec?', 'Show optimization actions']
+  },
+
+  {
+    id: 'egress',
+    match: /egress|data transfer|bandwidth cost|network cost|inter.region/i,
+    response: () => `<b>Data egress</b> is one of the most overlooked cost categories in multicloud.<br><br>
+<div class="section">Current egress costs</div>
+<ul>
+  <li><span class="az">Azure EU-West egress</span>: elevated +52% (anomaly) — estimated $3,580 excess</li>
+  <li><span class="aw">AWS NAT Gateway</span>: +87% (anomaly, 3 days) — $8,200 excess</li>
+  <li>Cross-region data transfer between AWS us-east-1 and eu-west-1: ~$4,200/mo baseline</li>
+</ul>
+<div class="section">Common causes</div>
+<ul>
+  <li>Inter-AZ traffic (often free to move to intra-AZ)</li>
+  <li>Data exports to BI tools without CDN routing</li>
+  <li>Misconfigured VPC peering (this is the NAT Gateway issue)</li>
+  <li>Multi-cloud data replication (GCS → S3 sync)</li>
+</ul>`,
+    chips: ['How do I fix the NAT Gateway issue?', 'What is VPC peering?', 'Show Azure anomaly detail']
+  },
+
+  {
+    id: 'ytd',
+    match: /ytd|year to date|this year|annual spend|full year/i,
+    response: () => `Here's our <b>Year-to-Date (Jan–May 2026)</b> cloud spend:<br><br>
+<div class="metric-row">
+  <div class="metric-chip">YTD Total: <b>$1,241,400</b></div>
+  <div class="metric-chip">Savings realized: <span class="g">$89,400</span></div>
+</div>
+<div class="section">By Cloud (YTD)</div>
+<ul>
+  <li><span class="aw">AWS</span>: $602,300 (48.5%)</li>
+  <li><span class="az">Azure</span>: $422,100 (34.0%)</li>
+  <li><span class="gc">GCP</span>: $216,900 (17.5%)</li>
+</ul>
+<div class="section">Annual run rate vs budget</div>
+At current pace: <span class="w">$2,975,000/yr</span> vs FY2026 budget of <b>$2,800,000</b> — a projected <span class="r">$175,000 overrun (6.25%)</span>.<br><br>
+Implementing the top 4 recommendations would bring us back on track.`,
+    chips: ['Show savings recommendations', 'What is our monthly budget?', 'Forecast this month']
+  },
+
+  {
+    id: 'how_detect_anomalies',
+    match: /how (does|do) (anomaly|the) detect|ml model|anomaly algorithm|how anomal/i,
+    response: () => `Our anomaly detection uses a <b>time-series ML model</b> trained on 18 months of historical spend data.<br><br>
+<div class="section">How it works</div>
+<ul>
+  <li>Analyzes <b>hourly spend</b> per service, account, and team</li>
+  <li>Builds a <b>seasonal forecast</b> (daily/weekly patterns accounted for)</li>
+  <li>Alerts when actual spend deviates beyond <b>2σ</b> from forecast for 2+ consecutive hours</li>
+  <li>Uses <b>attribution analysis</b> to pinpoint the responsible service and team</li>
+</ul>
+<div class="section">Our track record</div>
+<ul>
+  <li>Detection rate: <span class="g">97%</span> of true cost anomalies caught</li>
+  <li>False positive rate: <span class="g">2.1%</span></li>
+  <li>Average time-to-detect: <b>1.8 hours</b> from spike start</li>
+  <li>18 anomalies resolved in last 30 days</li>
+</ul>`,
+    chips: ['Show active anomalies', 'How are alerts sent?', 'What was the last resolved anomaly?']
+  },
+
+  {
+    id: 'hybrid_benefit',
+    match: /hybrid benefit|bring your own licens|byol|sql licens/i,
+    response: () => `<b>Azure Hybrid Benefit (AHB)</b> lets you use your existing on-prem Windows Server and SQL Server licenses on Azure, eliminating the licensing charge in the VM/SQL cost.<br><br>
+<div class="section">Our opportunity</div>
+We have <b>14 Azure SQL databases</b> running without AHB applied. Red Armour holds active SQL Server Enterprise license agreements (confirmed with IT Procurement last week).<br><br>
+<b>Applying AHB saves <span class="g">$3,100/mo ($37,200/yr)</span></b><br><br>
+<div class="section">How to apply</div>
+<ul>
+  <li>Via Azure Portal: SQL Server → Configuration → Hybrid Benefit: ON</li>
+  <li>Or via ARM template / Bicep (recommended for bulk apply)</li>
+  <li>No downtime required — billing change takes effect next hour</li>
+</ul>
+This is a <b>medium priority</b> recommendation — low effort, significant savings.`,
+    chips: ['Show all Azure recommendations', 'What other license optimizations exist?', 'Show savings by cloud']
+  },
+
+  {
+    id: 'help',
+    match: /help|what can you|what do you know|capabilities|how to use|tutorial/i,
+    response: () => `I can answer questions about <b>Red Armour's cloud costs</b> and general <b>FinOps practices</b>. Try asking:<br><br>
+<div class="section">Cost & Spend</div>
+<ul>
+  <li>"What's our total spend this month?"</li>
+  <li>"Break down AWS costs by service"</li>
+  <li>"What is our month-end forecast?"</li>
+</ul>
+<div class="section">Savings & Optimization</div>
+<ul>
+  <li>"What are our biggest savings opportunities?"</li>
+  <li>"Explain Reserved Instances"</li>
+  <li>"Show me waste analysis"</li>
+</ul>
+<div class="section">Alerts & Issues</div>
+<ul>
+  <li>"What anomalies are active?"</li>
+  <li>"What caused the BigQuery spike?"</li>
+</ul>
+<div class="section">FinOps Concepts</div>
+<ul>
+  <li>"What is FinOps?"</li>
+  <li>"Explain showback vs chargeback"</li>
+  <li>"What is cloud efficiency score?"</li>
+</ul>`,
+    chips: ['Total spend this month', 'Top savings opportunities', 'Active anomalies', 'Team allocation']
+  },
+
+  {
+    id: 'showback_chargeback',
+    match: /showback|chargeback|cost allocation|internal billing|team billing/i,
+    response: () => `<b>Showback</b> and <b>chargeback</b> are two models for communicating cloud costs to teams:<br><br>
+<div class="section">Showback</div>
+Teams see what they spent — for visibility and accountability — but <b>no money changes hands internally</b>. This is what we currently do (see Allocation page).<br><br>
+<div class="section">Chargeback</div>
+Costs are <b>invoiced back to the team's cost center</b>. Stronger accountability but requires mature tagging and tooling.<br><br>
+<div class="section">Our recommendation</div>
+Move to full chargeback requires getting tag coverage to <b>>90%</b> first. Currently 71% blended — we're losing $41,200/mo of attributable spend. Once tags are complete, chargeback can go live within one billing cycle.`,
+    chips: ['How do I improve tag coverage?', 'Show team allocation report', 'What is tag coverage now?']
+  },
+
+  {
+    id: 'nat_gateway',
+    match: /nat gateway|vpc peering|network anomaly|aws network/i,
+    response: () => `The <b>AWS NAT Gateway anomaly</b> has been running for <b>3 days</b> in us-east-1, costing an estimated <span class="r">$8,200 in excess charges</span>.<br><br>
+<div class="section">Root cause</div>
+A misconfigured VPC peering route is sending traffic through the NAT Gateway instead of using the direct peering path. This routes <b>internal traffic through a public endpoint</b>, incurring $0.045/GB NAT Gateway processing fees on what should be free peer-to-peer traffic.<br><br>
+<div class="section">Fix</div>
+<ul>
+  <li>Update the route table in vpc-prod-east-1a to direct 10.1.x.x CIDR to the peering gateway (pcx-0a1b2c3d)</li>
+  <li>Estimated fix time: 15 minutes (no downtime)</li>
+  <li>Ticket: INFRA-4821 assigned to Platform Engineering</li>
+</ul>`,
+    chips: ['Show all active anomalies', 'Who owns Platform Engineering budget?', 'What is VPC peering?']
+  },
+];
+
+/* ── Fallback ── */
+const FALLBACK = `I didn't find a specific answer for that in our FinOps data, but here's what I can help with — try one of the suggestions below, or ask about:
+<ul>
+  <li>Cost breakdowns (AWS / Azure / GCP)</li>
+  <li>Budget status and alerts</li>
+  <li>Savings recommendations</li>
+  <li>Cost anomalies and waste</li>
+  <li>Team allocation (showback)</li>
+  <li>FinOps concepts and best practices</li>
+</ul>`;
+const FALLBACK_CHIPS = ['What is our total spend?', 'Show savings opportunities', 'Active anomalies', 'FinOps explained'];
+
+/* ── Default chips shown on open ── */
+const DEFAULT_CHIPS = [
+  'What\'s our spend this month?',
+  'What anomalies are active?',
+  'Top savings opportunities',
+  'Which team is over budget?',
+  'Explain cloud efficiency score',
+  'What is FinOps?'
+];
+
+/* ── Chat state ── */
+function toggleChat() {
+  chatOpen = !chatOpen;
+  document.getElementById('chatPanel').classList.toggle('open', chatOpen);
+  if (chatOpen) {
+    document.getElementById('fab-badge').style.display = 'none';
+    if (chatHistory.length === 0) {
+      setTimeout(() => botMessage(KB[0].response(), KB[0].chips), 400);
+    }
+    setTimeout(() => document.getElementById('chatInput').focus(), 300);
+  }
+}
+
+function clearChat() {
+  chatHistory = [];
+  document.getElementById('chatMessages').innerHTML = '';
+  setSuggestions(DEFAULT_CHIPS);
+  setTimeout(() => botMessage(KB[0].response(), KB[0].chips), 300);
+}
+
+function setSuggestions(chips) {
+  const el = document.getElementById('chatSuggestions');
+  el.innerHTML = chips.map(c =>
+    `<div class="suggestion-chip" onclick="sendText('${c.replace(/'/g,"\\'")}')"> ${c}</div>`
+  ).join('');
+}
+
+/* ── Render messages ── */
+function userMessage(text) {
+  const el = document.createElement('div');
+  el.className = 'msg user';
+  el.innerHTML = `
+    <div class="msg-time">${now()}</div>
+    <div class="msg-bubble">${text}</div>
+    <div class="msg-avatar">JD</div>`;
+  document.getElementById('chatMessages').appendChild(el);
+  scrollBottom();
+}
+
+function botMessage(html, chips) {
+  const el = document.createElement('div');
+  el.className = 'msg bot';
+  el.innerHTML = `
+    <div class="msg-avatar">🤖</div>
+    <div>
+      <div class="msg-bubble">${html}</div>
+      <div class="msg-time">${now()}</div>
+    </div>`;
+  document.getElementById('chatMessages').appendChild(el);
+  setSuggestions(chips || DEFAULT_CHIPS);
+  scrollBottom();
+}
+
+function showTyping() {
+  const el = document.createElement('div');
+  el.className = 'msg bot'; el.id = 'typing-msg';
+  el.innerHTML = `
+    <div class="msg-avatar">🤖</div>
+    <div class="msg-bubble">
+      <div class="typing-indicator">
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+      </div>
+    </div>`;
+  document.getElementById('chatMessages').appendChild(el);
+  scrollBottom();
+}
+
+function hideTyping() {
+  const el = document.getElementById('typing-msg');
+  if (el) el.remove();
+}
+
+function scrollBottom() {
+  const el = document.getElementById('chatMessages');
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ── Query engine ── */
+function respond(text) {
+  const t = text.trim();
+  for (const rule of KB) {
+    if (rule.match.test(t)) {
+      return { html: rule.response(), chips: rule.chips };
+    }
+  }
+  return { html: FALLBACK, chips: FALLBACK_CHIPS };
+}
+
+/* ── Send ── */
+function sendText(text) {
+  document.getElementById('chatInput').value = text;
+  sendMessage();
+}
+
+function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  input.style.height = '';
+
+  userMessage(text);
+  chatHistory.push({ role:'user', content:text });
+
+  showTyping();
+  const delay = 600 + Math.random() * 600;
+  setTimeout(() => {
+    hideTyping();
+    const { html, chips } = respond(text);
+    botMessage(html, chips);
+    chatHistory.push({ role:'bot', content:html });
+  }, delay);
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function autoResize(el) {
+  el.style.height = '';
+  el.style.height = Math.min(el.scrollHeight, 90) + 'px';
+}
+
+/* ── Init ── */
+setSuggestions(DEFAULT_CHIPS);
+</script>
+</body>
+</html>
